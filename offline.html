@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0079bf">
+<title>Sem conexão | iShipTarefas</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  color: #172b4d;
+  background: #f4f5f7;
+  font-family: "Segoe UI", Arial, sans-serif;
+}
+main {
+  width: min(460px, 100%);
+  padding: 28px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 2px 12px rgba(9, 30, 66, .12);
+}
+button {
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  background: #0c66e4;
+  font: inherit;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+<main>
+  <h1>Sem conexão</h1>
+  <p>
+    O iShipTarefas precisa de conexão com o servidor para carregar tarefas,
+    empresas e obrigações.
+  </p>
+  <button type="button" onclick="location.reload()">Tentar novamente</button>
+</main>
+</body>
+</html>
