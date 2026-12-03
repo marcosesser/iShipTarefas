@@ -11,7 +11,9 @@ const USER = window.USUARIO;
 USER.id = Number(USER.id);
 
 let estado = { colunas: [], tarefas: [] };
-let tarefaAberta = null; // id da tarefa cujo modal está aberto
+let tarefaAberta = null;   // id da tarefa cujo modal está aberto
+let novaTarefaCtx = null;  // { colunaId } enquanto a tarefa nova ainda não foi salva
+const LIMITE_ANEXO = 50 * 1024 * 1024;
 
 // ---------- Utilitários ----------
 async function chamar(url, metodo = 'GET', corpo = null) {
@@ -36,9 +38,11 @@ function abrirModal(titulo, html) {
   document.getElementById('modalCorpo').innerHTML = html;
   document.getElementById('modal').classList.remove('oculto');
 }
+
 function fecharModal() {
   document.getElementById('modal').classList.add('oculto');
   tarefaAberta = null;
+  novaTarefaCtx = null;
 }
 document.getElementById('modalFechar').onclick = fecharModal;
 
@@ -88,9 +92,9 @@ function renderQuadro() {
       .forEach(t => lista.appendChild(criarCard(t)));
 
     if (USER.is_admin) {
-	  el.querySelector('[data-acao="renomear"]').onclick = () => renomearColuna(col);
-	  el.querySelector('[data-acao="excluir"]').onclick  = () => excluirColuna(col);
-	}
+      el.querySelector('[data-acao="renomear"]').onclick = () => renomearColuna(col);
+      el.querySelector('[data-acao="excluir"]').onclick  = () => excluirColuna(col);
+    }
     el.querySelector('[data-acao="nova-tarefa"]').onclick = () => novaTarefa(col.id);
 
     configurarDragColuna(el);
@@ -136,38 +140,73 @@ async function excluirColuna(col) {
   await carregarTudo();
 }
 
-// ---------- Tarefas ----------
-async function novaTarefa(colunaId) {
-  const titulo = prompt('Título da tarefa:');
-  if (!titulo) return;
-  await chamar(API.tarefas, 'POST', { titulo, coluna_id: colunaId });
-  await carregarTudo();
+// ---------- Tarefas: um único formulário para criar e editar ----------
+function novaTarefa(colunaId) {
+  tarefaAberta = null;
+  novaTarefaCtx = { colunaId };
+  montarModalTarefa({
+    id: null, titulo: '', descricao: '', acesso: [],
+    autor_id: USER.id, autor_nome: USER.nome, coluna_id: colunaId,
+  }, true).catch(e => alert(e.message));
 }
 
 async function abrirTarefa(id) {
   const t = estado.tarefas.find(x => Number(x.id) === Number(id));
   if (!t) return;
+  novaTarefaCtx = null;
   tarefaAberta = t.id;
-  const editavel = podeEditarTarefa(t);
+  await montarModalTarefa(t, podeEditarTarefa(t));
+}
 
-  const anx = await chamar(`${API.anexos}?tarefa_id=${t.id}`);
+async function recarregarModal() {
+  if (tarefaAberta) await abrirTarefa(tarefaAberta);
+}
 
-  abrirModal(t.titulo, `
+// Lista de anexos com dados para atualizar sem recarregar o modal inteiro
+function listaAnexosHtml(query, dados, podeExcluir, id = '') {
+  return `<div class="lista-anexos"${id ? ` id="${id}"` : ''} data-query="${esc(query)}" data-pode="${podeExcluir ? 1 : 0}">${renderAnexos(dados, podeExcluir)}</div>`;
+}
+
+function idsAcessoMarcados() {
+  return [...document.querySelectorAll('.acesso-check:checked')].map(i => Number(i.value));
+}
+
+async function montarModalTarefa(t, editavel) {
+  const novo = !t.id;
+  const anx = novo ? { dados: [] } : await chamar(`${API.anexos}?tarefa_id=${t.id}`);
+  const usuarios = novo ? (await chamar(API.usuarios)).dados : [];
+  const marcados = new Set((t.acesso || []).map(Number));
+  const checks = usuarios
+    .filter(x => Number(x.id) !== USER.id && Number(x.ativo) === 1)
+    .map(x => `<label><input type="checkbox" class="acesso-check" value="${x.id}"
+        ${marcados.has(Number(x.id)) ? 'checked' : ''}> ${esc(x.nome)} (${esc(x.login)})</label>`)
+    .join('');
+
+  abrirModal(novo ? 'Nova tarefa' : t.titulo, `
     <div class="campo"><label>Título</label>
       <input id="tTitulo" value="${esc(t.titulo)}" ${editavel ? '' : 'disabled'}></div>
     <div class="campo"><label>Descrição</label>
       <textarea id="tDesc" ${editavel ? '' : 'disabled'}>${esc(t.descricao)}</textarea></div>
+
+    ${novo && editavel ? `
+    <h3>Liberar acesso</h3>
+    <div class="checks-acesso">${checks || '<small>Nenhum outro usuário ativo.</small>'}</div>` : ''}
+
     ${editavel ? `
     <div class="acoes">
+      ${novo ? '' : `
       <button id="tAcesso">Liberar acesso</button>
-      <button id="tExcluir" class="btn-perigo">Excluir tarefa</button>
-      <button id="tSalvar" class="btn-primario">Salvar</button>
+      <button id="tExcluir" class="btn-perigo">Excluir tarefa</button>`}
+      <button id="tSalvar" class="btn-primario">${novo ? 'Cadastrar tarefa' : 'Salvar'}</button>
     </div>` : ''}
 
     <h3>Anexos da tarefa</h3>
-    ${editavel ? `<div class="anexar"><input type="file" id="tArquivo"><button id="tEnviarAnexo">Enviar</button></div>` : ''}
-    <div class="lista-anexos">${renderAnexos(anx.dados, editavel)}</div>
+    ${editavel ? `
+    <div class="anexar"><input type="file" id="tArquivos" multiple></div>
+    <small id="tAnexoStatus"></small>` : ''}
+    ${listaAnexosHtml(`tarefa_id=${t.id ?? 0}`, anx.dados, editavel, 'listaAnexosTarefa')}
 
+    ${novo ? '<p><small>Depois de cadastrar a tarefa, você poderá adicionar eventos.</small></p>' : `
     <h3>Eventos</h3>
     ${podeCriarEvento(t) ? `
     <div class="novo-evento">
@@ -175,32 +214,57 @@ async function abrirTarefa(id) {
       <textarea id="evDesc" placeholder="Descrição"></textarea>
       <button id="evNovo" class="btn-primario">+ Adicionar evento</button>
     </div>` : ''}
-    <div id="listaEventos"></div>`);
+    <div id="listaEventos"></div>`}`);
 
   if (editavel) {
-    document.getElementById('tSalvar').onclick = async () => {
+    // Ao escolher arquivos, eles sobem na hora. Em tarefa nova, a tarefa é salva antes.
+    document.getElementById('tArquivos').onchange = async e => {
+      const input = e.target;
+      const arquivos = [...input.files];
+      input.value = '';
+      if (!arquivos.length) return;
       try {
-        await chamar(API.tarefas, 'PUT', {
-          acao: 'editar', id: t.id,
-          titulo: document.getElementById('tTitulo').value,
-          descricao: document.getElementById('tDesc').value,
-        });
+        const tarefaId = novo ? await garantirTarefaSalva() : t.id;
+        await enviarAnexos(
+          { tarefa_id: tarefaId ?? t.id },
+          arquivos,
+          document.getElementById('listaAnexosTarefa'),
+          document.getElementById('tAnexoStatus')
+        );
+      } catch (err) { alert(err.message); }
+    };
+
+    document.getElementById('tSalvar').onclick = async () => {
+      const titulo = document.getElementById('tTitulo').value.trim();
+      const descricao = document.getElementById('tDesc').value;
+      if (!titulo) return alert('Informe o título da tarefa.');
+      try {
+        if (novo) {
+          await chamar(API.tarefas, 'POST', {
+            titulo, descricao,
+            coluna_id: novaTarefaCtx.colunaId,
+            usuarios: idsAcessoMarcados(),
+          });
+        } else {
+          await chamar(API.tarefas, 'PUT', { acao: 'editar', id: t.id, titulo, descricao });
+        }
         fecharModal();
         await carregarTudo();
       } catch (e) { alert(e.message); }
     };
-    document.getElementById('tExcluir').onclick = async () => {
-      if (!confirm('Excluir esta tarefa, seus eventos e anexos?')) return;
-      await chamar(`${API.tarefas}?id=${t.id}`, 'DELETE');
-      fecharModal();
-      await carregarTudo();
-    };
-    document.getElementById('tAcesso').onclick = () => gerenciarAcesso(t);
-    document.getElementById('tEnviarAnexo').onclick = () =>
-      enviarAnexo({ tarefa_id: t.id }, document.getElementById('tArquivo'));
+
+    if (!novo) {
+      document.getElementById('tAcesso').onclick = () => gerenciarAcesso(t);
+      document.getElementById('tExcluir').onclick = async () => {
+        if (!confirm('Excluir esta tarefa, seus eventos e anexos?')) return;
+        await chamar(`${API.tarefas}?id=${t.id}`, 'DELETE');
+        fecharModal();
+        await carregarTudo();
+      };
+    }
   }
 
-  if (podeCriarEvento(t)) {
+  if (!novo && podeCriarEvento(t)) {
     document.getElementById('evNovo').onclick = async () => {
       const titulo = document.getElementById('evTitulo').value.trim();
       const descricao = document.getElementById('evDesc').value;
@@ -212,14 +276,27 @@ async function abrirTarefa(id) {
     };
   }
 
-  await carregarEventos(t);
+  if (!novo) await carregarEventos(t);
 }
 
-async function recarregarModal() {
-  if (tarefaAberta) await abrirTarefa(tarefaAberta);
+// Primeiro anexo de uma tarefa nova: salva a tarefa e reabre o modal já em modo de edição
+async function garantirTarefaSalva() {
+  const titulo = document.getElementById('tTitulo').value.trim();
+  if (!titulo) throw new Error('Informe o título da tarefa antes de anexar arquivos.');
+  const r = await chamar(API.tarefas, 'POST', {
+    titulo,
+    descricao: document.getElementById('tDesc').value,
+    coluna_id: novaTarefaCtx.colunaId,
+    usuarios: idsAcessoMarcados(),
+  });
+  novaTarefaCtx = null;
+  tarefaAberta = r.id;
+  await carregarTudo();
+  await abrirTarefa(r.id);
+  return r.id;
 }
 
-// ---------- Eventos e anexos dos eventos ----------
+// ---------- Eventos ----------
 async function carregarEventos(t) {
   const box = document.getElementById('listaEventos');
   if (!box) return;
@@ -242,19 +319,31 @@ async function carregarEventos(t) {
         <small>${esc(ev.autor_nome)}</small>
       </div>
       <div class="evento-desc">${esc(ev.descricao)}</div>
-      <div class="lista-anexos">${renderAnexos(anx.dados, podeEv)}</div>
+      ${listaAnexosHtml(`evento_id=${ev.id}`, anx.dados, podeEv)}
       ${podeEv ? `
         <div class="anexar">
-          <input type="file" id="arq-ev-${ev.id}">
-          <button data-ev-anexar="${ev.id}">Anexar</button>
+          <input type="file" multiple id="arq-ev-${ev.id}">
+          <small data-ev-status="${ev.id}"></small>
+        </div>
+        <div class="acoes-evento">
           <button data-ev-editar="${ev.id}">Editar</button>
           <button data-ev-excluir="${ev.id}" class="btn-perigo">Excluir</button>
         </div>` : ''}`;
     box.appendChild(div);
 
     if (podeEv) {
-      div.querySelector(`[data-ev-anexar="${ev.id}"]`).onclick = () =>
-        enviarAnexo({ evento_id: ev.id }, document.getElementById(`arq-ev-${ev.id}`));
+      const input = div.querySelector(`#arq-ev-${ev.id}`);
+      input.onchange = async () => {
+        const arquivos = [...input.files];
+        input.value = '';
+        if (!arquivos.length) return;
+        await enviarAnexos(
+          { evento_id: ev.id },
+          arquivos,
+          div.querySelector('.lista-anexos'),
+          div.querySelector(`[data-ev-status="${ev.id}"]`)
+        );
+      };
 
       div.querySelector(`[data-ev-editar="${ev.id}"]`).onclick = async () => {
         const titulo = prompt('Título do evento:', ev.titulo);
@@ -277,6 +366,7 @@ async function carregarEventos(t) {
   }
 }
 
+// ---------- Anexos (tarefa ou evento) ----------
 function renderAnexos(lista, podeExcluir) {
   if (!lista.length) return '<small>Nenhum anexo.</small>';
   return lista.map(a => `
@@ -288,19 +378,38 @@ function renderAnexos(lista, podeExcluir) {
     </div>`).join('');
 }
 
-async function enviarAnexo(alvo, inputArquivo) {
-  const arq = inputArquivo?.files[0];
-  if (!arq) return alert('Selecione um arquivo.');
-  if (arq.size > 50 * 1024 * 1024) return alert('Arquivo acima de 50 MB.');
+// Recarrega somente a lista de anexos do bloco indicado
+async function atualizarListaAnexos(box) {
+  if (!box || !box.isConnected) return;
+  const r = await chamar(`${API.anexos}?${box.dataset.query}`);
+  box.innerHTML = renderAnexos(r.dados, box.dataset.pode === '1');
+}
 
-  const fd = new FormData();
-  fd.append('arquivo', arq);
-  Object.entries(alvo).forEach(([k, v]) => fd.append(k, v));
+// Envia um arquivo por vez, para que cada um apareça assim que termina
+async function enviarAnexos(alvo, arquivos, box, status) {
+  const validos = arquivos.filter(arq => {
+    if (arq.size > LIMITE_ANEXO) {
+      alert(`"${arq.name}" excede 50 MB e não foi enviado.`);
+      return false;
+    }
+    return true;
+  });
 
-  try {
-    await chamar(API.anexos, 'POST', fd);
-    await recarregarModal();
-  } catch (e) { alert(e.message); }
+  for (let i = 0; i < validos.length; i++) {
+    const arq = validos[i];
+    if (status) status.textContent = `Enviando ${i + 1} de ${validos.length}: ${arq.name}`;
+    const fd = new FormData();
+    fd.append('arquivo', arq);
+    Object.entries(alvo).forEach(([k, v]) => fd.append(k, v));
+    try {
+      await chamar(API.anexos, 'POST', fd);
+    } catch (e) {
+      alert(`"${arq.name}": ${e.message}`);
+    }
+  }
+
+  if (status) status.textContent = '';
+  await atualizarListaAnexos(box);
 }
 
 // Exclusão de anexos (tarefa ou evento) via delegação
@@ -308,9 +417,10 @@ document.addEventListener('click', async e => {
   const botao = e.target.closest('[data-anexo-excluir]');
   if (!botao) return;
   if (!confirm('Excluir este anexo?')) return;
+  const box = botao.closest('.lista-anexos');
   try {
     await chamar(`${API.anexos}?id=${botao.dataset.anexoExcluir}`, 'DELETE');
-    await recarregarModal();
+    await atualizarListaAnexos(box);
   } catch (err) { alert(err.message); }
 });
 
@@ -429,7 +539,6 @@ async function salvarUsuario(e) {
   const senha = document.getElementById('uSenha').value;
   const admin = document.getElementById('uAdmin').checked;
   const ativo = document.getElementById('uAtivo').checked;
-
   try {
     if (id) {
       await chamar(API.usuarios, 'PUT', { id: Number(id), nome, senha, is_admin: admin, ativo });
@@ -469,7 +578,6 @@ function configurarDragColuna(el) {
     const alvo = Number(el.dataset.colunaId);
     dragColunaId = null;
     if (origem === alvo) return;
-
     const ids = estado.colunas.map(c => Number(c.id)).filter(id => id !== origem);
     ids.splice(ids.indexOf(alvo), 0, origem);
     await chamar(API.colunas, 'PUT', { acao: 'ordenar', ids });

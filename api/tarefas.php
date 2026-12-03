@@ -31,16 +31,25 @@ if ($m === 'GET') {
 }
 
 if ($m === 'POST') {
-    // Criar tarefa (cabeçalho)
-    $titulo = trim($in['titulo'] ?? '');
+    // Criar tarefa (cabeçalho), já com o acesso liberado no cadastro
+    $titulo   = trim($in['titulo'] ?? '');
     $colunaId = (int)($in['coluna_id'] ?? 0);
     if ($titulo === '' || !$colunaId) json_error('Título e coluna são obrigatórios.');
-    $db->prepare(
+
+    $st = $db->prepare(
         'INSERT INTO TAREFAS (ID, COLUNA_ID, TITULO, DESCRICAO, AUTOR_ID, ORDEM)
          VALUES (NEXT VALUE FOR GEN_TAREFAS_ID, ?, ?, ?, ?,
-                 (SELECT COALESCE(MAX(ORDEM),0)+1 FROM TAREFAS WHERE COLUNA_ID = ?))'
-    )->execute([$colunaId, $titulo, $in['descricao'] ?? '', $u['id'], $colunaId]);
-    json_out(['ok' => true]);
+                 (SELECT COALESCE(MAX(ORDEM),0)+1 FROM TAREFAS WHERE COLUNA_ID = ?))
+         RETURNING ID'
+    );
+    $st->execute([$colunaId, $titulo, $in['descricao'] ?? '', $u['id'], $colunaId]);
+    $novoId = (int)$st->fetchColumn();
+
+    $ins = $db->prepare('INSERT INTO TAREFA_ACESSO (TAREFA_ID, USUARIO_ID) VALUES (?, ?)');
+    foreach (($in['usuarios'] ?? []) as $uid) {
+        if ((int)$uid !== (int)$u['id']) $ins->execute([$novoId, (int)$uid]);
+    }
+    json_out(['ok' => true, 'id' => $novoId]);
 }
 
 if ($m === 'PUT') {
