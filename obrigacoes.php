@@ -17,7 +17,7 @@ $isAdmin = eh_admin($u);
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./assets/icon-192.svg" type="image/svg+xml">
 <title>Obrigações acessórias</title>
-<link rel="stylesheet" href="assets/style.css?v=7">
+<link rel="stylesheet" href="assets/style.css?v=8">
 <style>
 .confirmacao-agenda {
   width: min(460px, calc(100% - 24px));
@@ -170,12 +170,10 @@ $isAdmin = eh_admin($u);
     size: auto;
     margin: 14mm;
   }
-
   body {
     color: #111 !important;
     background: #fff !important;
   }
-
   body > header,
   .modulo > .abas-modulo,
   #mensagem,
@@ -184,49 +182,41 @@ $isAdmin = eh_admin($u);
   [data-painel]:not([data-painel="relatorio"]) {
     display: none !important;
   }
-
   .modulo {
     min-height: 0 !important;
     padding: 0 !important;
     background: #fff !important;
   }
-
   [data-painel="relatorio"] {
     display: block !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #fff !important;
   }
-
   [data-painel="relatorio"] > h2 {
     margin: 0 0 12px;
     color: #111 !important;
   }
-
   .relatorio-grupo {
     break-inside: avoid;
     margin: 0 0 14px;
     border: 1px solid #999;
     overflow: visible;
   }
-
   .relatorio-grupo-titulo {
     color: #111 !important;
     background: #eee !important;
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
   }
-
   .relatorio-tabela tr[hidden] {
     display: table-row !important;
   }
-
   .relatorio-tabela th,
   .relatorio-tabela td {
     color: #111 !important;
     border-color: #bbb !important;
   }
-
   .relatorio-status-concluida,
   .relatorio-status-pendente {
     color: #111 !important;
@@ -293,6 +283,13 @@ $isAdmin = eh_admin($u);
       </label>
 
       <label>
+        Empresa
+        <select id="relatorioEmpresa">
+          <option value="">Todas as empresas</option>
+        </select>
+      </label>
+
+      <label>
         Status
         <select id="relatorioStatus">
           <option value="todos">Todos</option>
@@ -301,7 +298,12 @@ $isAdmin = eh_admin($u);
         </select>
       </label>
 
-      <button type="submit" class="btn-primario">Buscar</button>
+      <button type="button"
+              id="buscarRelatorio"
+              class="btn-primario">
+        Buscar
+      </button>
+
       <button type="button" id="imprimirRelatorio">Imprimir lista</button>
     </form>
 
@@ -526,7 +528,7 @@ $isAdmin = eh_admin($u);
 <script>
 window.OBR_ADMIN = <?= $isAdmin ? 'true' : 'false' ?>;
 </script>
-<script src="assets/obrigacoes.js?v=9"></script>
+<script src="assets/obrigacoes.js?v=11"></script>
 <script src="assets/pwa.js?v=2"></script>
 </body>
 </html>
