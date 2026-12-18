@@ -10,6 +10,9 @@ $entrada = $metodo === 'GET'
     : (json_decode(file_get_contents('php://input'), true) ?? []);
 $acao = $_GET['acao'] ?? ($entrada['acao'] ?? '');
 
+// Status dos itens da agenda: P = Pendente, C = Concluída, D = Desobrigado
+const OBR_STATUS = ['P', 'C', 'D'];
+
 function obr_admin(array $usuario): void
 {
     if (!eh_admin($usuario)) {
@@ -32,7 +35,7 @@ function obr_itens_agenda(PDO $db, int $agendaId): array
     $st = $db->prepare(
         'SELECT ID, EMPRESA_ID, OBRIGACAO_ID, EMPRESA_NOME,
                 OBRIGACAO_DESCRICAO, PERIODO_REFERENCIA, VENCIMENTO,
-                CONCLUIDO, ATIVO
+                CONCLUIDO, STATUS, ATIVO
            FROM AGENDA_ITENS
           WHERE AGENDA_ID = ?
           ORDER BY VENCIMENTO, EMPRESA_NOME, OBRIGACAO_DESCRICAO'
@@ -104,16 +107,17 @@ try {
                 'ok' => true,
                 'existe' => false,
                 'dados' => [],
-                'concluidos' => 0,
+                'marcados' => 0,
             ]);
         }
 
+        // Itens com status Concluída ou Desobrigado são os que o usuário já tratou
         $st = $db->prepare(
-            'SELECT COUNT(*)
+            "SELECT COUNT(*)
                FROM AGENDA_ITENS
               WHERE AGENDA_ID = ?
                 AND ATIVO = 1
-                AND CONCLUIDO = 1'
+                AND STATUS IN ('C', 'D')"
         );
         $st->execute([$agendaId]);
 
@@ -121,7 +125,7 @@ try {
             'ok' => true,
             'existe' => true,
             'dados' => obr_itens_agenda($db, $agendaId),
-            'concluidos' => (int)$st->fetchColumn(),
+            'marcados' => (int)$st->fetchColumn(),
         ]);
     }
 
@@ -139,7 +143,14 @@ try {
             (string)($_GET['empresa_id'] ?? '')
         );
 
-        if (!in_array($status, ['todos', 'pendente', 'concluida'], true)) {
+        // Filtro de status do relatório -> código gravado em AGENDA_ITENS.STATUS
+        $statusFiltro = [
+            'pendente' => 'P',
+            'concluida' => 'C',
+            'desobrigado' => 'D',
+        ];
+
+        if (!in_array($status, ['todos', 'pendente', 'concluida', 'desobrigado'], true)) {
             json_error('Filtro de status inválido.');
         }
 
@@ -169,7 +180,8 @@ try {
                    I.OBRIGACAO_DESCRICAO,
                    I.PERIODO_REFERENCIA,
                    I.VENCIMENTO,
-                   I.CONCLUIDO
+                   I.CONCLUIDO,
+                   I.STATUS
               FROM AGENDA_ITENS I
               JOIN AGENDAS A ON A.ID = I.AGENDA_ID
              WHERE I.ATIVO = 1
@@ -181,10 +193,9 @@ try {
             $fim->format('Y-m-d'),
         ];
 
-        if ($status === 'pendente') {
-            $sql .= ' AND I.CONCLUIDO = 0';
-        } elseif ($status === 'concluida') {
-            $sql .= ' AND I.CONCLUIDO = 1';
+        if (isset($statusFiltro[$status])) {
+            $sql .= ' AND I.STATUS = ?';
+            $parametros[] = $statusFiltro[$status];
         }
 
         if ($empresaId !== null) {
@@ -254,12 +265,10 @@ try {
         ) {
             json_error('O deslocamento deve ser de um ou dois meses.');
         }
-
         if ($tipoPrazo === 'U') {
             $dia = 0;
             $ajuste = 'N';
         }
-
         if ($periodicidade === 'A') {
             $mes = $mes ?? 1;
             $deslocamento = 1;
@@ -590,15 +599,16 @@ try {
                 }
             }
 
-            $concluidosPorChave = [];
+            // Guarda o status (C ou D) de cada item antes de recriar a agenda
+            $statusPorChave = [];
 
             if ($acaoConcluidas === 'manter') {
                 $st = $db->prepare(
-                    'SELECT EMPRESA_ID, OBRIGACAO_ID
+                    "SELECT EMPRESA_ID, OBRIGACAO_ID, STATUS
                        FROM AGENDA_ITENS
                       WHERE AGENDA_ID = ?
                         AND ATIVO = 1
-                        AND CONCLUIDO = 1'
+                        AND STATUS IN ('C', 'D')"
                 );
                 $st->execute([$agendaId]);
 
@@ -607,7 +617,7 @@ try {
                         . ':'
                         . (int)$item['obrigacao_id'];
 
-                    $concluidosPorChave[$chave] = true;
+                    $statusPorChave[$chave] = strtoupper((string)$item['status']);
                 }
             }
 
@@ -624,7 +634,7 @@ try {
             ));
 
             $quantidadeGerada = 0;
-            $quantidadeConcluidaMantida = 0;
+            $quantidadeMantida = 0;
 
             foreach ($empresas as $empresa) {
                 $st = $db->prepare(
@@ -674,20 +684,21 @@ try {
                         . ':'
                         . (int)$obrigacao['id'];
 
-                    $concluido = (
-                        $acaoConcluidas === 'manter'
-                        && isset($concluidosPorChave[$chave])
-                    ) ? 1 : 0;
+                    $statusItem = $statusPorChave[$chave] ?? 'P';
+                    if (!in_array($statusItem, OBR_STATUS, true)) {
+                        $statusItem = 'P';
+                    }
+                    $concluido = $statusItem === 'C' ? 1 : 0;
 
                     $st = $db->prepare(
                         'INSERT INTO AGENDA_ITENS
                             (ID, AGENDA_ID, EMPRESA_ID, OBRIGACAO_ID,
                              EMPRESA_NOME, OBRIGACAO_DESCRICAO,
                              PERIODO_REFERENCIA, VENCIMENTO,
-                             CONCLUIDO, ATIVO)
+                             CONCLUIDO, STATUS, ATIVO)
                          VALUES
                             (NEXT VALUE FOR GEN_AGENDA_ITENS_ID,
-                             ?, ?, ?, ?, ?, ?, ?, ?, 1)'
+                             ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)'
                     );
                     $st->execute([
                         $agendaId,
@@ -698,12 +709,13 @@ try {
                         $datas['periodo_referencia'],
                         $datas['vencimento'],
                         $concluido,
+                        $statusItem,
                     ]);
 
                     $quantidadeGerada++;
 
-                    if ($concluido === 1) {
-                        $quantidadeConcluidaMantida++;
+                    if ($statusItem !== 'P') {
+                        $quantidadeMantida++;
                     }
                 }
             }
@@ -724,7 +736,7 @@ try {
             json_out([
                 'ok' => true,
                 'gerados' => $quantidadeGerada,
-                'concluidos_mantidos' => $quantidadeConcluidaMantida,
+                'mantidos' => $quantidadeMantida,
             ]);
         } catch (InvalidArgumentException $e) {
             if ($db->inTransaction()) {
@@ -749,21 +761,28 @@ try {
         }
     }
 
-    if ($metodo === 'PUT' && $acao === 'concluir') {
+    if ($metodo === 'PUT' && $acao === 'status') {
         $id = (int)($entrada['id'] ?? 0);
-        $concluido = !empty($entrada['concluido']) ? 1 : 0;
+        $status = strtoupper(trim((string)($entrada['status'] ?? '')));
 
         if ($id <= 0) {
             json_error('Item inválido.');
         }
+        if (!in_array($status, OBR_STATUS, true)) {
+            json_error('Status inválido.');
+        }
+
+        // CONCLUIDO é mantido em sincronia apenas por compatibilidade
+        $concluido = $status === 'C' ? 1 : 0;
 
         $st = $db->prepare(
             'UPDATE AGENDA_ITENS
-                SET CONCLUIDO = ?
+                SET STATUS = ?,
+                    CONCLUIDO = ?
               WHERE ID = ?
                 AND ATIVO = 1'
         );
-        $st->execute([$concluido, $id]);
+        $st->execute([$status, $concluido, $id]);
 
         if ($st->rowCount() === 0) {
             json_error('Item não encontrado ou inativo.', 404);

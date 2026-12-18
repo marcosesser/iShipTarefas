@@ -1,6 +1,6 @@
 'use strict';
 
-const NOME_CACHE = 'ishiptarefas-estaticos-v5';
+const NOME_CACHE = 'ishiptarefas-estaticos-v6';
 const ARQUIVOS_ESTATICOS = [
   './manifest.webmanifest',
   './assets/style.css',
@@ -72,19 +72,16 @@ self.addEventListener('fetch', evento => {
     return;
   }
 
+  // Network-first: sempre busca a versão nova; usa o cache só se estiver offline.
   evento.respondWith(
-    caches.match(caminho).then(armazenado => {
-      if (armazenado) {
-        return armazenado;
-      }
-
-      return fetch(requisicao).then(resposta => {
+    fetch(requisicao)
+      .then(resposta => {
         if (resposta.ok) {
           const copia = resposta.clone();
           caches.open(NOME_CACHE).then(cache => cache.put(caminho, copia));
         }
         return resposta;
-      });
-    })
+      })
+      .catch(() => caches.match(caminho))
   );
 });

@@ -6,6 +6,18 @@
   let catalogoObrigacoes = [];
   const gruposRecolhidos = new Set();
 
+  // Status da agenda: P = Pendente, C = Concluída, D = Desobrigado
+  const STATUS_ROTULO = {
+    P: 'Pendente',
+    C: 'Concluída',
+    D: 'Desobrigado'
+  };
+  const RELATORIO_CLASSE = {
+    P: 'relatorio-status-pendente',
+    C: 'relatorio-status-concluida',
+    D: 'relatorio-status-desobrigado'
+  };
+
   async function chamar(acao, metodo = 'GET', dados = null, params = '') {
     const url = `${api}?acao=${encodeURIComponent(acao)}${params}`;
     const opcoes = { method: metodo, headers: {} };
@@ -41,14 +53,12 @@
   function mensagem(texto, erro = false) {
     const elemento = $('mensagem');
     if (!elemento) return;
-
     elemento.textContent = texto;
     elemento.style.color = erro ? '#bf2600' : '#172b4d';
   }
 
   function tabela(cabecalhos, linhas, classe = '') {
     const classeHtml = classe ? ` class="${escapar(classe)}"` : '';
-
     return `<table${classeHtml}>
       <thead>
         <tr>${cabecalhos.map(item => `<th>${escapar(item)}</th>`).join('')}</tr>
@@ -63,7 +73,6 @@
 
   function formatarMesAno(valor) {
     const partes = dataCurta(valor).split('-');
-
     return partes.length >= 2
       ? `${partes[1]}/${partes[0]}`
       : dataCurta(valor);
@@ -71,7 +80,6 @@
 
   function formatarDataBr(valor) {
     const partes = dataCurta(valor).split('-');
-
     return partes.length === 3
       ? `${partes[2]}/${partes[1]}/${partes[0]}`
       : dataCurta(valor);
@@ -84,6 +92,13 @@
 
     const [ano, mes] = valor.split('-');
     return `${mes}/${ano}`;
+  }
+
+  // Normaliza o status vindo da API (usa CONCLUIDO apenas se STATUS não existir)
+  function statusDoItem(item) {
+    const codigo = String(item.status || '').toUpperCase();
+    if (STATUS_ROTULO[codigo]) return codigo;
+    return Number(item.concluido) === 1 ? 'C' : 'P';
   }
 
   /* Navegação das abas */
@@ -589,16 +604,16 @@
     const botaoNao = $('btnRecalcularPendentes');
 
     texto.textContent =
-      `Existem ${quantidade} obrigação(ões) já concluída(s). ` +
-      'Deseja manter esse status? Concluídas que não se aplicarem mais ' +
-      'à competência serão removidas. Se escolher “Não”, todas as ' +
+      `Existem ${quantidade} obrigação(ões) concluída(s) ou desobrigada(s). ` +
+      'Deseja manter esses status? Itens que não se aplicarem mais ' +
+      'à competência serão removidos. Se escolher “Não”, todas as ' +
       'obrigações aplicáveis serão recriadas como pendentes.';
 
     if (typeof dialogo.showModal !== 'function') {
       return Promise.resolve(
         window.confirm(
           `${texto.textContent}\n\n` +
-          'OK = Sim, manter concluídas. Cancelar = Não, deixar pendentes.'
+          'OK = Sim, manter status. Cancelar = Não, deixar pendentes.'
         )
           ? 'manter'
           : 'pendente'
@@ -714,19 +729,19 @@
       });
 
     $('agendaResultado')
-      .querySelectorAll('[data-concluir]')
-      .forEach(caixa => {
-        caixa.addEventListener('change', async () => {
-          const concluido = caixa.checked;
+      .querySelectorAll('[data-status]')
+      .forEach(seletor => {
+        seletor.addEventListener('change', async () => {
+          const novoStatus = seletor.value;
 
           try {
-            await chamar('concluir', 'PUT', {
-              id: Number(caixa.dataset.concluir),
-              concluido
+            await chamar('status', 'PUT', {
+              id: Number(seletor.dataset.status),
+              status: novoStatus
             });
             await abrirAgenda(false);
           } catch (erro) {
-            caixa.checked = !concluido;
+            seletor.value = seletor.dataset.anterior;
             mensagem(erro.message, true);
           }
         });
@@ -768,13 +783,10 @@
       `);
 
       grupo.itens.forEach((item, itemIndice) => {
-        const concluido = Number(item.concluido) === 1;
-        const status = concluido
-          ? '<span class="status-concluido">Concluída</span>'
-          : '<span class="status-pendente">Pendente</span>';
+        const status = statusDoItem(item);
 
         linhas.push(`
-          <tr class="agenda-obrigacao"
+          <tr class="agenda-obrigacao status-${status}"
               data-grupo="${escapar(grupo.chave)}"
               id="${escapar(grupoDomId)}-item-${itemIndice}"
               ${recolhido ? 'hidden' : ''}>
@@ -782,17 +794,14 @@
             <td>${escapar(formatarMesAno(item.periodo_referencia))}</td>
             <td>${escapar(formatarDataBr(item.vencimento))}</td>
             <td>
-              <label>
-                <input type="checkbox"
-                       data-concluir="${Number(item.id)}"
-                       ${concluido ? 'checked' : ''}
-                       aria-label="${
-                         concluido ? 'Desmarcar' : 'Marcar'
-                       } ${escapar(item.obrigacao_descricao)} de ${
-                         escapar(grupo.nome)
-                       } como concluída">
-                ${status}
-              </label>
+              <select class="agenda-status"
+                      data-status="${Number(item.id)}"
+                      data-anterior="${status}"
+                      aria-label="Situação de ${escapar(item.obrigacao_descricao)} de ${escapar(grupo.nome)}">
+                ${Object.entries(STATUS_ROTULO).map(([codigo, rotulo]) =>
+                  `<option value="${codigo}"${codigo === status ? ' selected' : ''}>${rotulo}</option>`
+                ).join('')}
+              </select>
             </td>
           </tr>
         `);
@@ -821,8 +830,8 @@
       $('atualizarAgenda').hidden = false;
       $('atualizarAgenda').textContent =
         resposta.existe ? 'Atualizar agenda' : 'Gerar agenda';
-      $('agendaResultado').dataset.concluidos =
-        String(resposta.concluidos || 0);
+      $('agendaResultado').dataset.marcados =
+        String(resposta.marcados || 0);
 
       renderAgenda(resposta.dados);
 
@@ -842,12 +851,12 @@
 
   $('atualizarAgenda')?.addEventListener('click', async () => {
     const competencia = $('competencia').value.trim();
-    const concluidos = Number(
-      $('agendaResultado').dataset.concluidos || 0
+    const marcados = Number(
+      $('agendaResultado').dataset.marcados || 0
     );
 
-    const acaoConcluidas = concluidos > 0
-      ? await perguntarComoTratarConcluidas(concluidos)
+    const acaoConcluidas = marcados > 0
+      ? await perguntarComoTratarConcluidas(marcados)
       : 'pendente';
 
     try {
@@ -860,8 +869,8 @@
 
       if (acaoConcluidas === 'manter') {
         mensagem(
-          'Agenda atualizada. Concluídas ainda aplicáveis mantidas: ' +
-          `${Number(resultado.concluidos_mantidos || 0)}.`
+          'Agenda atualizada. Status mantidos: ' +
+          `${Number(resultado.mantidos || 0)}.`
         );
       } else {
         mensagem(
@@ -946,9 +955,9 @@
     container.innerHTML = gruposOrdenados.map((grupo, indice) => {
       const idGrupo = `relatorio-grupo-${indice}`;
       const linhas = grupo.itens.map(item => {
-        const concluida = Number(item.concluido) === 1;
+        const status = statusDoItem(item);
 
-        return `<tr class="relatorio-obrigacao"
+        return `<tr class="relatorio-obrigacao status-${status}"
                     data-relatorio-grupo="${escapar(grupo.chave)}">
           <td data-label="Obrigação">
             ${escapar(item.obrigacao_descricao)}
@@ -963,12 +972,8 @@
             ${escapar(formatarDataBr(item.vencimento))}
           </td>
           <td data-label="Status">
-            <span class="${
-              concluida
-                ? 'relatorio-status-concluida'
-                : 'relatorio-status-pendente'
-            }">
-              ${concluida ? 'Concluída' : 'Pendente'}
+            <span class="${RELATORIO_CLASSE[status]}">
+              ${STATUS_ROTULO[status]}
             </span>
           </td>
         </tr>`;
@@ -984,7 +989,6 @@
           ${escapar(grupo.nome)}
           <span>(${grupo.itens.length})</span>
         </button>
-
         <table class="relatorio-tabela"
                id="${escapar(idGrupo)}">
           <thead>
@@ -1042,7 +1046,6 @@
     try {
       const resposta = await buscarRelatorio();
       renderRelatorio(resposta.dados);
-
       $('relatorioResumo').textContent =
         `${resposta.dados.length} obrigação(ões) encontrada(s).`;
     } catch (erro) {
@@ -1092,8 +1095,6 @@
   if ($('relatorioFim')) {
     $('relatorioFim').value = competenciaAtual;
   }
-
-  restaurarPainel();
 
   carregarEmpresasFiltroRelatorio().catch(erro => {
     mensagem(erro.message, true);

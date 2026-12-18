@@ -1,6 +1,5 @@
 <?php
 require_once __DIR__ . '/auth.php';
-
 exige_login_pagina();
 $u = usuario_logado();
 $isAdmin = eh_admin($u);
@@ -114,14 +113,40 @@ $isAdmin = eh_admin($u);
   padding: 14px;
   color: #626f86;
 }
+
+/* Textos dos status (legíveis sobre as cores suaves das linhas) */
 .relatorio-status-concluida {
-  color: #216e4e;
+  color: #1e6b3a;
   font-weight: 600;
 }
 .relatorio-status-pendente {
-  color: #805b10;
+  color: #a12b2b;
   font-weight: 600;
 }
+.relatorio-status-desobrigado {
+  color: #8a6100;
+  font-weight: 600;
+}
+
+/* Cores suaves das linhas por status */
+.agenda-tabela tr.status-C,
+.relatorio-tabela tr.status-C {
+  background: #e6f4ea;
+}
+.agenda-tabela tr.status-D,
+.relatorio-tabela tr.status-D {
+  background: #fff5d6;
+}
+.agenda-tabela tr.status-P,
+.relatorio-tabela tr.status-P {
+  background: #fde8e8;
+}
+
+/* Seletor da agenda transparente, para a cor da linha aparecer */
+.agenda-tabela .agenda-status {
+  background: transparent;
+}
+
 @media (max-width: 640px) {
   .relatorio-filtros {
     align-items: stretch;
@@ -212,13 +237,20 @@ $isAdmin = eh_admin($u);
   .relatorio-tabela tr[hidden] {
     display: table-row !important;
   }
+  .relatorio-tabela tr,
+  .relatorio-tabela tr.status-C,
+  .relatorio-tabela tr.status-D,
+  .relatorio-tabela tr.status-P {
+    background: none !important;
+  }
   .relatorio-tabela th,
   .relatorio-tabela td {
     color: #111 !important;
     border-color: #bbb !important;
   }
   .relatorio-status-concluida,
-  .relatorio-status-pendente {
+  .relatorio-status-pendente,
+  .relatorio-status-desobrigado {
     color: #111 !important;
   }
 }
@@ -235,7 +267,6 @@ $isAdmin = eh_admin($u);
     <a class="btn-sec" href="index.php">Voltar ao quadro</a>
   </div>
 </header>
-
 <main class="modulo">
   <nav class="abas-modulo" aria-label="Áreas do módulo">
     <button type="button" data-aba="agenda">Agenda</button>
@@ -245,12 +276,9 @@ $isAdmin = eh_admin($u);
       <button type="button" data-aba="empresas">Empresas</button>
     <?php endif; ?>
   </nav>
-
   <div id="mensagem" class="mensagem" role="status" aria-live="polite"></div>
-
   <section data-painel="agenda">
     <h2>Agenda por competência</h2>
-
     <div class="linha agenda-controles">
       <label>
         Competência MM/AAAA
@@ -260,76 +288,62 @@ $isAdmin = eh_admin($u);
                inputmode="numeric"
                autocomplete="off">
       </label>
-
       <button type="button" id="abrirAgenda" class="btn-primario">Abrir</button>
       <button type="button" id="atualizarAgenda" hidden>Gerar agenda</button>
     </div>
-
     <div id="agendaResultado"></div>
   </section>
-
   <section data-painel="relatorio" hidden>
     <h2>Relatório de obrigações</h2>
-
     <form id="formRelatorio" class="relatorio-filtros">
       <label>
         Competência inicial
         <input id="relatorioInicio" type="month" required>
       </label>
-
       <label>
         Competência final
         <input id="relatorioFim" type="month" required>
       </label>
-
       <label>
         Empresa
         <select id="relatorioEmpresa">
           <option value="">Todas as empresas</option>
         </select>
       </label>
-
       <label>
         Status
         <select id="relatorioStatus">
           <option value="todos">Todos</option>
           <option value="pendente">Pendente</option>
           <option value="concluida">Concluída</option>
+          <option value="desobrigado">Desobrigado</option>
         </select>
       </label>
-
       <button type="button"
               id="buscarRelatorio"
               class="btn-primario">
         Buscar
       </button>
-
       <button type="button" id="imprimirRelatorio">Imprimir lista</button>
     </form>
-
     <div id="relatorioResumo" aria-live="polite"></div>
     <div id="relatorioResultado"></div>
   </section>
-
   <?php if ($isAdmin): ?>
   <section data-painel="obrigacoes" class="obr-painel" hidden>
     <h2>Obrigações acessórias</h2>
-
     <div class="obr-bloco">
       <div class="obr-bloco-cabecalho">
         <h3>Cadastro de obrigação</h3>
         <p>Preencha os dados e salve. Para editar, selecione uma obrigação na lista.</p>
       </div>
-
       <form id="formObrigacao" class="obr-formulario">
         <input type="hidden" id="obrId">
-
         <div class="obr-form-grid">
           <label class="obr-campo obr-campo-descricao">
             <span>Descrição</span>
             <input id="obrDescricao" maxlength="160" required>
           </label>
-
           <label class="obr-campo">
             <span>Periodicidade</span>
             <select id="obrPeriodicidade">
@@ -338,7 +352,6 @@ $isAdmin = eh_admin($u);
               <option value="A">Anual</option>
             </select>
           </label>
-
           <label class="obr-campo">
             <span>Regra do prazo</span>
             <select id="obrTipoPrazo">
@@ -346,17 +359,14 @@ $isAdmin = eh_admin($u);
               <option value="U">Último dia útil do mês</option>
             </select>
           </label>
-
           <label class="obr-campo" id="obrDiaWrap">
             <span>Dia do vencimento</span>
             <input id="obrDia" type="number" min="1" max="31" required>
           </label>
-
           <label class="obr-campo" id="obrMesWrap" hidden>
             <span>Mês do vencimento anual</span>
             <input id="obrMes" type="number" min="1" max="12">
           </label>
-
           <label class="obr-campo" id="obrDeslocWrap">
             <span>Competência de exibição</span>
             <select id="obrDesloc">
@@ -364,7 +374,6 @@ $isAdmin = eh_admin($u);
               <option value="2">Mês subsequente ao período</option>
             </select>
           </label>
-
           <label class="obr-campo">
             <span>Ajuste quando cair no fim de semana</span>
             <select id="obrAjuste">
@@ -374,24 +383,20 @@ $isAdmin = eh_admin($u);
             </select>
           </label>
         </div>
-
         <p>
           Para “Último dia útil”, o sistema considera fins de semana e feriados
           ativos cadastrados para a UF e a cidade da empresa.
         </p>
-
         <label class="obr-checkbox">
           <input id="obrAtivo" type="checkbox" checked>
           <span>Obrigação ativa</span>
         </label>
-
         <div class="obr-form-acoes">
           <button class="btn-primario" type="submit">Salvar obrigação</button>
           <button type="button" id="limparObrigacao">Limpar formulário</button>
         </div>
       </form>
     </div>
-
     <div class="obr-bloco">
       <div class="obr-bloco-cabecalho">
         <h3>Obrigações cadastradas</h3>
@@ -400,21 +405,16 @@ $isAdmin = eh_admin($u);
       <div id="listaObrigacoes"></div>
     </div>
   </section>
-
   <section data-painel="empresas" hidden>
     <h2>Empresas</h2>
-
     <nav class="subabas-empresas" aria-label="Seções de empresas">
       <button type="button" data-subaba="cadastro">Cadastro</button>
       <button type="button" data-subaba="vigencias">Vigências</button>
     </nav>
-
     <div data-subpainel="cadastro">
       <h3>Cadastro de empresas</h3>
-
       <form id="formEmpresa">
         <input type="hidden" id="empId">
-
         <div class="linha">
           <label>Tipo
             <select id="empTipo">
@@ -422,68 +422,52 @@ $isAdmin = eh_admin($u);
               <option value="J">Pessoa jurídica</option>
             </select>
           </label>
-
           <label>CPF/CNPJ
             <input id="empDocumento" maxlength="18" required>
           </label>
-
           <label>Nome/Razão social
             <input id="empNome" maxlength="160" required>
           </label>
-
           <label>Data de nascimento/abertura
             <input id="empData" type="date" required>
           </label>
-
           <label>Endereço
             <input id="empEndereco" maxlength="200">
           </label>
-
           <label>Cidade
             <input id="empCidade" maxlength="100" required>
           </label>
-
           <label>UF
             <input id="empUf" maxlength="2" size="2" required>
           </label>
-
           <label>
             <input id="empAtivo" type="checkbox" checked>
             Ativa
           </label>
-
           <button class="btn-primario" type="submit">Salvar empresa</button>
           <button type="button" id="limparEmpresa">Limpar</button>
         </div>
       </form>
-
       <div id="listaEmpresas"></div>
     </div>
-
     <div data-subpainel="vigencias" hidden>
       <h3 id="vigenciaFormTitulo">Nova vigência</h3>
-
       <form id="formVigencia">
         <input type="hidden" id="vigenciaId">
-
         <div class="linha">
           <label>Empresa
             <select id="vigEmpresa" required></select>
           </label>
-
           <label>Início da vigência
             <input id="vigData" type="date" required>
           </label>
         </div>
-
         <p>
           Selecione zero ou mais obrigações. Uma vigência sem seleção indica
           que a empresa não terá obrigações acessórias a partir dessa data.
           Ao editar, somente os vínculos podem ser alterados.
         </p>
-
         <div id="vigObligacoes"></div>
-
         <div class="acoes">
           <button type="button" id="cancelarEdicaoVigencia" hidden>
             Cancelar edição
@@ -493,7 +477,6 @@ $isAdmin = eh_admin($u);
           </button>
         </div>
       </form>
-
       <h3>Consultar vigências por empresa</h3>
       <div class="linha">
         <label>Empresa
@@ -506,7 +489,6 @@ $isAdmin = eh_admin($u);
   </section>
   <?php endif; ?>
 </main>
-
 <dialog id="confirmacaoAgenda" class="confirmacao-agenda">
   <h2 id="confirmacaoAgendaTitulo">Atualizar agenda</h2>
   <p id="confirmacaoAgendaTexto"></p>
@@ -514,7 +496,7 @@ $isAdmin = eh_admin($u);
     <button type="button"
             id="btnManterConcluidas"
             class="btn-primario">
-      Sim, manter concluídas
+      Sim, manter status
     </button>
     <button type="button"
             id="btnRecalcularPendentes"
@@ -524,11 +506,10 @@ $isAdmin = eh_admin($u);
     </button>
   </div>
 </dialog>
-
 <script>
 window.OBR_ADMIN = <?= $isAdmin ? 'true' : 'false' ?>;
 </script>
-<script src="assets/obrigacoes.js?v=11"></script>
+<script src="assets/obrigacoes.js?v=13"></script>
 <script src="assets/pwa.js?v=2"></script>
 </body>
 </html>
